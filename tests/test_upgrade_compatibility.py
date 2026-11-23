@@ -41,7 +41,7 @@ async def test_platform_imports_on_target_home_assistant(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["WM", "TD"])
+@pytest.mark.parametrize("kind", ["WM", "TD", "WD"])
 async def test_laundry_entities_follow_completion_and_disconnect(tmp_path, kind):
     from custom_components.hon.binary_sensor import (
         BINARY_SENSORS,
@@ -106,6 +106,37 @@ async def test_laundry_entities_follow_completion_and_disconnect(tmp_path, kind)
             )
             await asyncio.sleep(0)
 
+        connection = HonBinarySensorEntity(
+            hass,
+            entry,
+            device,
+            next(
+                d
+                for d in BINARY_SENSORS[kind]
+                if d.key == "attributes.lastConnEvent.category"
+            ),
+        )
+        remote = HonBinarySensorEntity(
+            hass,
+            entry,
+            device,
+            next(d for d in BINARY_SENSORS[kind] if d.key == "remoteCtrValid"),
+        )
+        assert (
+            connection.unique_id == "00-11-22-33-44-55attributes.lastConnEvent.category"
+        )
+        assert remote.unique_id == "00-11-22-33-44-55remoteCtrValid"
+        for enabled in ("0", "1"):
+            device.attributes["parameters"]["remoteCtrValid"] = HonAttribute(enabled)
+            assert remote.is_on is (enabled == "1")
+            assert connection.is_on is True
+            assert active.available is (enabled == "1")
+        for mode in (1, 2, 3, 4, 5, 7, 9):
+            await deliver(
+                "fixture/appliancestatus",
+                {"parameters": [{"parName": "machMode", "parNewVal": str(mode)}]},
+            )
+            assert active.is_on is (mode in (2, 3, 4, 5, 9))
         await deliver(
             "fixture/appliancestatus",
             {"parameters": [{"parName": "machMode", "parNewVal": "1"}]},
