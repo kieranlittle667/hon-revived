@@ -1,6 +1,10 @@
 {
   "domain": "hon",
   "name": "Haier hOn Revived",
+  "categories": [
+    "appliances_cleaning",
+    "climate.heat_pumps_air_conditioning"
+  ],
   "codeowners": [
     "@mmalolepszy",
     "@Andre0512"
@@ -9,8 +13,11 @@
   "documentation": "https://github.com/kieranlittle667/hon-revived/blob/main/STATE_RECOVERY.md",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/kieranlittle667/hon-revived/issues",
-  "requirements": [
-    "https://github.com/kieranlittle667/pyhon-revived/archive/b358a9dd3280bb27ad403a18e03891e6327025db.zip#pyhon-revived==0.19.5.dev0"
+  "loggers": [
+    "pyhon_ha"
   ],
-  "version": "0.19.6.dev0"
+  "requirements": [
+    "https://github.com/kieranlittle667/pyhon-revived/archive/ce624684a2711ee86627c17f0d659043b4c3c947.zip#pyhon-revived==0.20.3.dev0"
+  ],
+  "version": "0.20.1.dev0"
 }

@@ -27,11 +27,17 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
     "WM": (
         HonBinarySensorEntityDescription(
             key="attributes.lastConnEvent.category",
-            name="Remote Control",
+            name="Connection",
             device_class=BinarySensorDeviceClass.CONNECTIVITY,
             on_value="CONNECTED",
-            icon="mdi:remote",
-            translation_key="remote_control",
+            translation_key="connection",
+        ),
+        HonBinarySensorEntityDescription(
+            key="remoteCtrValid",
+            name="Remote Control Enabled",
+            on_value=1,
+            icon="mdi:remote-tv",
+            translation_key="remote_control_enabled",
         ),
         HonBinarySensorEntityDescription(
             key="doorLockStatus",
@@ -115,6 +121,13 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
             translation_key="connection",
         ),
         HonBinarySensorEntityDescription(
+            key="remoteCtrValid",
+            name="Remote Control Enabled",
+            on_value=1,
+            icon="mdi:remote-tv",
+            translation_key="remote_control_enabled",
+        ),
+        HonBinarySensorEntityDescription(
             key="doorStatus",
             name="Door",
             device_class=BinarySensorDeviceClass.DOOR,
@@ -134,8 +147,14 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
             name="Connection",
             device_class=BinarySensorDeviceClass.CONNECTIVITY,
             on_value="CONNECTED",
-            icon="mdi:wifi",
             translation_key="connection",
+        ),
+        HonBinarySensorEntityDescription(
+            key="remoteCtrValid",
+            name="Remote Control Enabled",
+            on_value=1,
+            icon="mdi:remote-tv",
+            translation_key="remote_control_enabled",
         ),
         HonBinarySensorEntityDescription(
             key="attributes.parameters.onOffStatus",
@@ -198,8 +217,14 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
             name="Connection",
             device_class=BinarySensorDeviceClass.CONNECTIVITY,
             on_value="CONNECTED",
-            icon="mdi:wifi",
             translation_key="connection",
+        ),
+        HonBinarySensorEntityDescription(
+            key="remoteCtrValid",
+            name="Remote Control Enabled",
+            on_value=1,
+            icon="mdi:remote-tv",
+            translation_key="remote_control_enabled",
         ),
         HonBinarySensorEntityDescription(
             key="attributes.parameters.onOffStatus",
@@ -254,6 +279,13 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
             device_class=BinarySensorDeviceClass.CONNECTIVITY,
             on_value="CONNECTED",
             translation_key="connection",
+        ),
+        HonBinarySensorEntityDescription(
+            key="remoteCtrValid",
+            name="Remote Control Enabled",
+            on_value=1,
+            icon="mdi:remote-tv",
+            translation_key="remote_control_enabled",
         ),
         HonBinarySensorEntityDescription(
             key="doorStatus",
