@@ -48,10 +48,14 @@ async def test_startup_network_failure_requests_retry_without_partial_setup(
         close=AsyncMock(side_effect=RuntimeError() if cleanup_fails else None),
     )
     try:
-        with patch("custom_components.hon.Hon", return_value=client), patch(
-            "custom_components.hon.aiohttp_client.async_get_clientsession",
-            return_value=Mock(),
-        ), patch("custom_components.hon.async_track_time_interval") as timer:
+        with (
+            patch("custom_components.hon.Hon", return_value=client),
+            patch(
+                "custom_components.hon.aiohttp_client.async_get_clientsession",
+                return_value=Mock(),
+            ),
+            patch("custom_components.hon.async_track_time_interval") as timer,
+        ):
             with pytest.raises(ConfigEntryNotReady) as raised:
                 await async_setup_entry(hass, entry)
             assert raised.value.__cause__ is error
@@ -113,19 +117,26 @@ async def test_pushes_do_not_postpone_poll_and_unload_closes_client(tmp_path):
     factory = Mock(return_value=SimpleNamespace(create=AsyncMock(return_value=hon)))
     cancel_timer = Mock()
     try:
-        with patch("custom_components.hon.Hon", factory), patch(
-            "custom_components.hon.aiohttp_client.async_get_clientsession",
-            return_value=Mock(),
-        ), patch(
-            "custom_components.hon.async_track_time_interval", return_value=cancel_timer
-        ) as timer, patch.object(
-            hass.config_entries, "async_update_entry"
-        ), patch.object(
-            hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
-        ), patch.object(
-            hass.config_entries,
-            "async_unload_platforms",
-            new=AsyncMock(return_value=True),
+        with (
+            patch("custom_components.hon.wine_cellar.async_prepare_devices"),
+            patch("custom_components.hon.Hon", factory),
+            patch(
+                "custom_components.hon.aiohttp_client.async_get_clientsession",
+                return_value=Mock(),
+            ),
+            patch(
+                "custom_components.hon.async_track_time_interval",
+                return_value=cancel_timer,
+            ) as timer,
+            patch.object(hass.config_entries, "async_update_entry"),
+            patch.object(
+                hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
+            ),
+            patch.object(
+                hass.config_entries,
+                "async_unload_platforms",
+                new=AsyncMock(return_value=True),
+            ),
         ):
             assert await async_setup_entry(hass, entry)
             tick = timer.call_args.args[1]
@@ -145,3 +156,52 @@ async def test_pushes_do_not_postpone_poll_and_unload_closes_client(tmp_path):
             assert DOMAIN not in hass.data
     finally:
         await hass.async_stop()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_startup_closes_incomplete_client(hass):
+    client = SimpleNamespace(
+        create=AsyncMock(side_effect=asyncio.CancelledError()), close=AsyncMock()
+    )
+    entry = SimpleNamespace(data={"email": "fake@example.invalid", "password": "fake"})
+    with patch("custom_components.hon.Hon", return_value=client):
+        with pytest.raises(asyncio.CancelledError):
+            await async_setup_entry(hass, entry)
+    client.close.assert_awaited_once()
+    assert DOMAIN not in hass.data
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("close_fails", [False, True])
+async def test_platform_failure_cancels_timer_and_removes_runtime(hass, close_fails):
+    entry = SimpleNamespace(
+        unique_id="fixture",
+        data={"email": "fake@example.invalid", "password": "fake"},
+        async_on_unload=Mock(),
+    )
+    hon = SimpleNamespace(
+        appliances=[],
+        api=SimpleNamespace(auth=SimpleNamespace(refresh_token="fake")),
+        subscribe_updates=Mock(),
+        close=AsyncMock(
+            side_effect=RuntimeError("close failed") if close_fails else None
+        ),
+    )
+    cancel = Mock()
+    factory = Mock(return_value=SimpleNamespace(create=AsyncMock(return_value=hon)))
+    with (
+        patch("custom_components.hon.Hon", factory),
+        patch("custom_components.hon.async_track_time_interval", return_value=cancel),
+        patch.object(hass.config_entries, "async_update_entry"),
+        patch.object(
+            hass.config_entries,
+            "async_forward_entry_setups",
+            AsyncMock(side_effect=RuntimeError("platform failed")),
+        ),
+    ):
+        with pytest.raises(RuntimeError):
+            await async_setup_entry(hass, entry)
+    cancel.assert_called_once()
+    hon.subscribe_updates.assert_called_with(None)
+    hon.close.assert_awaited_once()
+    assert "fixture" not in hass.data.get(DOMAIN, {})

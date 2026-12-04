@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.climate import (
     ClimateEntity,
@@ -23,8 +23,11 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.core import HomeAssistant
 from pyhon.appliance import HonAppliance
+from pyhon.commands import HonCommand
+from pyhon.parameter.enum import HonParameterEnum
 from pyhon.parameter.range import HonParameterRange
 
+from . import wine_cellar
 from .const import HON_HVAC_MODE, HON_FAN, DOMAIN, HON_HVAC_PROGRAM
 from .entity import HonEntity
 
@@ -109,7 +112,13 @@ async def async_setup_entry(
     entities = []
     entity: HonClimateEntity | HonACClimateEntity
     for device in hass.data[DOMAIN][entry.unique_id]["hon"].appliances:
+        zone = wine_cellar.cellar_zone(device)
         for description in CLIMATES.get(device.appliance_type, []):
+            # Two-zone cellar: each zone device gets its own zone's climate
+            if zone is not None and (
+                not zone or description.key != wine_cellar.zone_climate_key(zone)
+            ):
+                continue
             if isinstance(description, HonACClimateEntityDescription):
                 if description.key not in list(device.commands):
                     continue
@@ -127,6 +136,7 @@ async def async_setup_entry(
 class HonACClimateEntity(HonEntity, ClimateEntity):
     entity_description: HonACClimateEntityDescription
     _enable_turn_on_off_backwards_compatibility = False
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(
         self,
@@ -137,7 +147,6 @@ class HonACClimateEntity(HonEntity, ClimateEntity):
     ) -> None:
         super().__init__(hass, entry, device, description)
 
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
         self._set_temperature_bound()
 
         self._attr_hvac_modes = [HVACMode.OFF]
@@ -172,14 +181,19 @@ class HonACClimateEntity(HonEntity, ClimateEntity):
         self._attr_min_temp = temperature.min
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the temperature we try to reach."""
         return self._device.get("tempSel", 0.0)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         return self._device.get("tempIndoor", 0.0)
+
+    if not TYPE_CHECKING and not hasattr(ClimateEntity, "native_temperature_unit"):
+        _attr_temperature_unit = _attr_native_temperature_unit
+        target_temperature = native_target_temperature
+        current_temperature = native_current_temperature
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
@@ -228,27 +242,55 @@ class HonACClimateEntity(HonEntity, ClimateEntity):
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         self._attr_hvac_mode = hvac_mode
         if hvac_mode == HVACMode.OFF:
-            await self._device.commands["stopProgram"].send()
-            self._device.settings["settings.onOffStatus"].value = "0"
-        else:
-            self._device.settings["settings.onOffStatus"].value = "1"
-            setting = self._device.settings["settings.machMode"]
-            modes = {HON_HVAC_MODE[int(number)]: number for number in setting.values}
-            if hvac_mode in modes:
-                setting.value = modes[hvac_mode]
-            else:
-                await self.async_set_preset_mode(HON_HVAC_PROGRAM[hvac_mode])
-                return
-            await self._device.commands["settings"].send()
-        self.schedule_update_ha_state()
+            await self._stop()
+            return
+        self._limit_settings(HON_HVAC_PROGRAM[hvac_mode])
+        await self._start()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._device.commands["startProgram"].send()
-        self._device.sync_command("startProgram", "settings")
+        await self._start()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._device.commands["stopProgram"].send()
-        self._device.sync_command("stopProgram", "settings")
+        await self._stop()
+
+    async def _start(self) -> None:
+        """Turn on with the current settings."""
+        self._device.settings["settings.onOffStatus"].value = "1"
+        await self._device.commands["settings"].send()
+        self.coordinator.async_set_updated_data({})
+
+    async def _stop(self) -> None:
+        """Turn off with the current settings instead of the stopProgram defaults."""
+        command = self._device.commands["stopProgram"]
+        values = self._device.commands["settings"].parameter_value
+        self._set_allowed(command, values, command)
+        await command.send()
+        self._device.settings["settings.onOffStatus"].value = "0"
+        self.coordinator.async_set_updated_data({})
+
+    def _limit_settings(self, program: str) -> None:
+        """Apply the limits of a program and keep the settings it allows."""
+        settings = self._device.commands["settings"]
+        values = settings.parameter_value
+        self._device.settings["startProgram.program"].value = program
+        self._device.sync_command("startProgram", "settings")
+        self._set_allowed(settings, values, self._device.commands["startProgram"])
+        self._set_temperature_bound()
+
+    @staticmethod
+    def _set_allowed(
+        target: HonCommand, values: dict[str, str | float], limits: HonCommand
+    ) -> None:
+        for name, value in values.items():
+            limit = limits.parameters.get(name)
+            if isinstance(limit, HonParameterEnum):
+                allowed = str(value) in limit.values
+            elif isinstance(limit, HonParameterRange):
+                allowed = limit.min <= float(value) <= limit.max
+            else:
+                allowed = False
+            if allowed and name in target.parameters:
+                target.parameters[name].value = value
 
     @property
     def preset_mode(self) -> str | None:
@@ -352,6 +394,8 @@ class HonACClimateEntity(HonEntity, ClimateEntity):
 class HonClimateEntity(HonEntity, ClimateEntity):
     entity_description: HonClimateEntityDescription
     _enable_turn_on_off_backwards_compatibility = False
+    _wine_cellar = False
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(
         self,
@@ -366,14 +410,19 @@ class HonClimateEntity(HonEntity, ClimateEntity):
             ClimateEntityFeature.TURN_ON | ClimateEntityFeature.TARGET_TEMPERATURE
         )
 
-        self._attr_temperature_unit = UnitOfTemperature.CELSIUS
         self._set_temperature_bound()
 
         self._attr_hvac_modes = [description.mode]
-        if "stopProgram" in device.commands:
+        self._wine_cellar = wine_cellar.is_wine_cellar(device)
+        modes: list[str] = []
+        if self._wine_cellar:
+            # Zones have no on/off of their own: start/stopProgram would carry
+            # the other zone's (default) target too. hvac_mode still reports
+            # off (onOffStatus 0), but OFF is not offered in hvac_modes
+            self._attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+        elif "stopProgram" in device.commands:
             self._attr_supported_features |= ClimateEntityFeature.TURN_OFF
             self._attr_hvac_modes += [HVACMode.OFF]
-            modes: list[str] = []
         else:
             modes = ["no_mode"]
 
@@ -395,32 +444,56 @@ class HonClimateEntity(HonEntity, ClimateEntity):
         self._handle_coordinator_update(update=False)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the temperature we try to reach."""
+        if self._wine_cellar:
+            # The reported target, in whole °C (the cellar reports whole °F)
+            return wine_cellar.target_temperature(
+                self._device, self.entity_description.key
+            )
         return self._device.get(self.entity_description.key, 0.0)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         temp_key = self.entity_description.key.split(".")[-1].replace("Sel", "")
+        if self._wine_cellar:
+            # Not device.get(): it adds a zone suffix the cellar's zone 1 lacks
+            return wine_cellar.measured(self._device, temp_key)
         return self._device.get(temp_key, 0.0)
+
+    if not TYPE_CHECKING and not hasattr(ClimateEntity, "native_temperature_unit"):
+        _attr_temperature_unit = _attr_native_temperature_unit
+        target_temperature = native_target_temperature
+        current_temperature = native_current_temperature
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
         if (temperature := kwargs.get(ATTR_TEMPERATURE)) is None:
             return
+        if self._wine_cellar:
+            await wine_cellar.async_set_zone(
+                self._device, self.entity_description.key, temperature=temperature
+            )
+            wine_cellar.push_optimistic(self.coordinator)
+            self.schedule_update_ha_state()
+            return
         self._device.settings[self.entity_description.key].value = str(int(temperature))
-        await self._device.commands["settings"].send()
+        command, parameter = self.entity_description.key.split(".")
+        await self._device.commands[command].send_specific([parameter])
         self.schedule_update_ha_state()
 
     @property
     def hvac_mode(self) -> HVACMode:
-        if self._device.get("onOffStatus") == 0:
-            return HVACMode.OFF
+        if self._wine_cellar:
+            on_off = wine_cellar.whole(
+                wine_cellar.reported(self._device, "onOffStatus")
+            )
         else:
-            return self.entity_description.mode
+            on_off = self._device.get("onOffStatus")
+        return HVACMode.OFF if on_off == 0 else self.entity_description.mode
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        if len(self.hvac_modes) <= 1:
+        if len(self.hvac_modes) <= 1 or self._wine_cellar:
             return
         if hvac_mode == HVACMode.OFF:
             await self._device.commands["stopProgram"].send()
@@ -431,24 +504,34 @@ class HonClimateEntity(HonEntity, ClimateEntity):
 
     async def async_turn_on(self) -> None:
         """Set the HVAC State to on."""
+        if self._wine_cellar:
+            return
         await self._device.commands["startProgram"].send()
 
     async def async_turn_off(self) -> None:
         """Set the HVAC State to off."""
+        if self._wine_cellar:
+            return
         await self._device.commands["stopProgram"].send()
 
     @property
     def preset_mode(self) -> str | None:
         """Return the current Preset for this channel."""
+        if self._wine_cellar:
+            return wine_cellar.zone_program(self._device, self.entity_description.key)
         if self._device.get("onOffStatus") is not None:
             return self._device.get("programName", "")
-        else:
-            return self._device.get(
-                f"mode{self.entity_description.key[-2:]}", "no_mode"
-            )
+        return self._device.get(f"mode{self.entity_description.key[-2:]}", "no_mode")
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
         """Set the new preset mode."""
+        if self._wine_cellar:
+            await wine_cellar.async_set_zone(
+                self._device, self.entity_description.key, program=preset_mode
+            )
+            wine_cellar.push_optimistic(self.coordinator)
+            self.schedule_update_ha_state()
+            return
         if preset_mode == "no_mode" and HVACMode.OFF in self.hvac_modes:
             command = "stopProgram"
         elif preset_mode == "no_mode":

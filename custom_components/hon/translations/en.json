@@ -899,10 +899,10 @@
                 "name": "Energy efficiency"
             },
             "det_dust": {
-                "name": "Powder detergent"
+                "name": "Suggested powder detergent dose"
             },
             "det_liquid": {
-                "name": "Liquid detergent"
+                "name": "Suggested liquid detergent dose"
             },
             "errors": {
                 "state": {
@@ -925,16 +925,16 @@
                 "name": "Cycles Total"
             },
             "energy_total": {
-                "name": "Energy Consumption Total"
+                "name": "Total electricity consumption"
             },
             "water_total": {
-                "name": "Water Consumption Total"
+                "name": "Total water consumption"
             },
             "energy_current": {
-                "name": "Energy Consumption Current"
+                "name": "Current cycle electricity consumption"
             },
             "water_current": {
-                "name": "Water Consumption Current"
+                "name": "Current cycle water consumption"
             },
             "freezer_temp": {
                 "name": "Freezer temperature"
@@ -982,12 +982,6 @@
             },
             "descaling_cycle_counter": {
                 "name": "Descaling Cycle Counter"
-            },
-            "current_electricity_used": {
-                "name": "Current Cycle Electricity"
-            },
-            "current_water_used": {
-                "name": "Current Cycle Water"
             },
             "current_cycle_time": {
                 "name": "Cycle Duration"
@@ -1899,6 +1893,9 @@
             }
         },
         "switch": {
+            "dry_after_wash": {
+                "name": "Dry after wash"
+            },
             "anti_crease": {
                 "name": "Anticrease"
             },
@@ -2355,6 +2352,12 @@
                     "password": "Password"
                 }
             }
+        }
+    },
+    "issues": {
+        "restart_required": {
+            "title": "Library version conflict – restart Home Assistant",
+            "description": "While starting, Home Assistant updated a library used by the hOn integration, but its previous version was already loaded. This version conflict prevents the hOn integration from connecting to your appliances. Restart Home Assistant to resolve it.\n\n(awscrt: {loaded} → {installed})"
         }
     }
 }

@@ -28,7 +28,8 @@ class HonStateRecovery:
                     try:
                         async with asyncio.timeout(self.timeout):
                             await device.update(force=True)
-                    except Exception as error:  # Isolate a failed appliance refresh.
+                    except Exception as error:  # pylint: disable=broad-exception-caught
+                        # One failing cloud/device parser must not stop other devices.
                         self.available[device.unique_id] = False
                         _LOGGER.warning(
                             "Appliance state refresh failed: %s", type(error).__name__
