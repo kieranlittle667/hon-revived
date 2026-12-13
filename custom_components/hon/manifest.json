@@ -19,5 +19,5 @@
   "requirements": [
     "https://github.com/kieranlittle667/pyhon-revived/archive/ce624684a2711ee86627c17f0d659043b4c3c947.zip#pyhon-revived==0.20.3.dev0"
   ],
-  "version": "0.20.1.dev0"
+  "version": "0.20.1"
 }
