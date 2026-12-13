@@ -165,14 +165,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         cancel_refresh()
+        hass.data[DOMAIN].pop(entry.unique_id, None)
+        hon.subscribe_updates(None)
         try:
             await recovery.close()
         finally:
-            hon.subscribe_updates(None)
-            try:
-                await hon.close()
-            finally:
-                hass.data[DOMAIN].pop(entry.unique_id, None)
+            # A cleanup failure must not replace the error that stopped setup.
+            await _async_close_failed_client(hon)
         raise
 
     return True

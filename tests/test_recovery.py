@@ -199,7 +199,7 @@ async def test_platform_failure_cancels_timer_and_removes_runtime(hass, close_fa
             AsyncMock(side_effect=RuntimeError("platform failed")),
         ),
     ):
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="platform failed"):
             await async_setup_entry(hass, entry)
     cancel.assert_called_once()
     hon.subscribe_updates.assert_called_with(None)
