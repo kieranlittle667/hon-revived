@@ -205,3 +205,21 @@ async def test_platform_failure_cancels_timer_and_removes_runtime(hass, close_fa
     hon.subscribe_updates.assert_called_with(None)
     hon.close.assert_awaited_once()
     assert "fixture" not in hass.data.get(DOMAIN, {})
+
+
+@pytest.mark.asyncio
+async def test_repeated_failures_warn_once_and_log_recovery(caplog):
+    dryer = device("dryer", OSError())
+    dryer.nick_name = "Dryer"
+    recovery = HonStateRecovery(SimpleNamespace(appliances=[dryer]))
+    caplog.set_level("DEBUG", logger="custom_components.hon.recovery")
+    await recovery.refresh()
+    await recovery.refresh()
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert [r.getMessage() for r in warnings] == [
+        "State refresh failed for Dryer: OSError"
+    ]
+    dryer.update.side_effect = None
+    await recovery.refresh()
+    assert caplog.records[-1].getMessage() == "State refresh recovered for Dryer"
+    assert caplog.records[-1].levelname == "INFO"
