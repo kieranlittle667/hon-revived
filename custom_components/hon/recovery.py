@@ -25,17 +25,25 @@ class HonStateRecovery:
             self._task = asyncio.current_task()
             try:
                 for device in self.hon.appliances:
+                    name = getattr(device, "nick_name", None) or device.unique_id
+                    was_available = self.available.get(device.unique_id, True)
                     try:
                         async with asyncio.timeout(self.timeout):
                             await device.update(force=True)
                     except Exception as error:  # pylint: disable=broad-exception-caught
                         # One failing cloud/device parser must not stop other devices.
                         self.available[device.unique_id] = False
-                        _LOGGER.warning(
-                            "Appliance state refresh failed: %s", type(error).__name__
+                        # Warn once when a device goes unavailable, not every poll.
+                        _LOGGER.log(
+                            logging.WARNING if was_available else logging.DEBUG,
+                            "State refresh failed for %s: %s",
+                            name,
+                            type(error).__name__,
                         )
                     else:
                         self.available[device.unique_id] = True
+                        if not was_available:
+                            _LOGGER.info("State refresh recovered for %s", name)
                 return self.available.copy()
             finally:
                 self._task = None
