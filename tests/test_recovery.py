@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from aiohttp import ClientConnectionError, ClientConnectorError
+from pyhon.exceptions import HonConnectionError, HonInvalidCredentialsError
 
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntries
@@ -31,6 +32,7 @@ def device(name, error=None):
         ),
         ClientConnectionError("Connection lost"),
         TimeoutError(),
+        HonConnectionError("ClientConnectorError"),
     ],
 )
 @pytest.mark.parametrize("cleanup_fails", [False, True])
@@ -223,3 +225,16 @@ async def test_repeated_failures_warn_once_and_log_recovery(caplog):
     await recovery.refresh()
     assert caplog.records[-1].getMessage() == "State refresh recovered for Dryer"
     assert caplog.records[-1].levelname == "INFO"
+
+
+@pytest.mark.asyncio
+async def test_invalid_credentials_are_not_retried_as_network_failure(hass):
+    error = HonInvalidCredentialsError("Invalid email or password")
+    client = SimpleNamespace(create=AsyncMock(side_effect=error), close=AsyncMock())
+    entry = SimpleNamespace(
+        unique_id="account", data={"email": "test@example.invalid", "password": "fake"}
+    )
+    with patch("custom_components.hon.Hon", return_value=client):
+        with pytest.raises(HonInvalidCredentialsError):
+            await async_setup_entry(hass, entry)
+    client.close.assert_awaited_once()
