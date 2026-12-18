@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 import asyncio
 from datetime import timedelta
@@ -16,9 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers import issue_registry as ir
-from pyhon import Hon
 
-from . import wine_cellar
 from .const import (
     DOMAIN,
     PLATFORMS,
@@ -30,6 +30,18 @@ from .const import (
 from .recovery import HonStateRecovery
 
 _LOGGER = logging.getLogger(__name__)
+
+# A failed pyhon import is raised from async_setup_entry, so that the awscrt
+# version check runs first: with the old awscrt still loaded, importing the
+# new awscrt.mqtt5 fails already here.
+_pyhon_import_error: ImportError | None = None
+try:
+    from pyhon import Hon
+    from pyhon.exceptions import HonConnectionError
+
+    from . import wine_cellar
+except ImportError as err:
+    _pyhon_import_error = err
 
 # pyhon logs every record twice; the HA log gets only the anonymized pyhon_ha copy.
 # The NullHandler stops Python's last-resort handler printing raw records to stderr.
@@ -65,7 +77,7 @@ async def check_awscrt_version(hass: HomeAssistant) -> None:
         hass,
         DOMAIN,
         ISSUE_RESTART_REQUIRED,
-        is_fixable=False,
+        is_fixable=True,
         severity=ir.IssueSeverity.ERROR,
         translation_key=ISSUE_RESTART_REQUIRED,
         translation_placeholders={"loaded": loaded, "installed": installed},
@@ -86,6 +98,8 @@ async def _async_close_failed_client(client: Hon) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await check_awscrt_version(hass)
+    if _pyhon_import_error is not None:
+        raise _pyhon_import_error
     session = aiohttp_client.async_get_clientsession(hass)
     if (config_dir := hass.config.config_dir) is None:
         raise ValueError("Missing Config Dir")
@@ -99,7 +113,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     try:
         hon = await client.create()
-    except (ClientConnectionError, TimeoutError) as err:
+    except (ClientConnectionError, TimeoutError, HonConnectionError) as err:
         # DNS and other temporary transport failures can happen before the
         # recovery coordinator exists. Let HA retry setup with its own backoff.
         await _async_close_failed_client(client)

@@ -1,9 +1,3 @@
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
-
-from pyhon.appliance import HonAppliance
-from pyhon.parameter.base import HonParameter
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorStateClass,
@@ -13,7 +7,6 @@ from homeassistant.const import (
     PERCENTAGE,
 )
 from homeassistant.const import (
-    REVOLUTIONS_PER_MINUTE,
     UnitOfEnergy,
     UnitOfVolume,
     UnitOfMass,
@@ -21,10 +14,18 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.helpers.entity import EntityCategory
-from homeassistant.helpers.typing import StateType
 
-from . import const, wine_cellar
-from .appliances import wm
+from . import const, maintenance, wine_cellar
+from .appliances.wm_entities import WM_SENSORS
+from .entity_descriptions import (
+    HonConfigSensorEntityDescription,
+    HonSensorEntityDescription,
+    error_attributes,
+    error_value,
+    raw_machine_mode,
+    raw_program_code,
+    raw_program_phase,
+)
 from .util import unique_entities
 
 try:  # HA >= 2026.7
@@ -42,222 +43,8 @@ except ImportError:  # HA < 2026.7
     PARTS_PER_MILLION = CONCENTRATION_PARTS_PER_MILLION
 
 
-@dataclass(frozen=True)
-class HonConfigSensorEntityDescription(SensorEntityDescription):
-    entity_category: EntityCategory = EntityCategory.DIAGNOSTIC
-    option_list: dict[int, str] | None = None
-    value_fn: Callable[[HonParameter | None], StateType] | None = None
-
-
-@dataclass(frozen=True)
-class HonSensorEntityDescription(SensorEntityDescription):
-    option_list: dict[int, str] | None = None
-    value_fn: Callable[[HonAppliance], StateType] | None = None
-    attributes_fn: Callable[[HonAppliance], dict[str, Any]] | None = None
-    options_fn: Callable[[HonAppliance], list[str]] | None = None
-
-
-def _raw_code(key: str, name: str) -> Callable[[HonAppliance], dict[str, Any]]:
-    """attributes_fn exposing the appliance's raw code next to the mapped state."""
-    return lambda device: {name: device.get(key)}
-
-
-_raw_machine_mode = _raw_code("machMode", "raw_machine_mode")
-_raw_program_code = _raw_code("prCode", "raw_program_code")
-_raw_program_phase = _raw_code("prPhase", "raw_program_phase")
-
-
 SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
-    "WM": (
-        HonSensorEntityDescription(
-            key="prPhase",
-            name="Program Phase",
-            icon="mdi:washing-machine",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="program_phases_wm",
-            option_list=const.WASHING_PR_PHASE,
-            attributes_fn=_raw_program_phase,
-        ),
-        HonSensorEntityDescription(
-            key="totalElectricityUsed",
-            name="Total Power",
-            device_class=SensorDeviceClass.ENERGY,
-            state_class=SensorStateClass.TOTAL_INCREASING,
-            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-            translation_key="energy_total",
-        ),
-        HonSensorEntityDescription(
-            key="totalWaterUsed",
-            name="Total Water",
-            device_class=SensorDeviceClass.WATER,
-            state_class=SensorStateClass.TOTAL_INCREASING,
-            native_unit_of_measurement=UnitOfVolume.LITERS,
-            translation_key="water_total",
-        ),
-        HonSensorEntityDescription(
-            key="totalWashCycle",
-            name="Total Wash Cycle",
-            state_class=SensorStateClass.TOTAL_INCREASING,
-            icon="mdi:counter",
-            translation_key="cycles_total",
-        ),
-        HonSensorEntityDescription(
-            key="currentElectricityUsed",
-            name="Current Electricity Used",
-            state_class=SensorStateClass.TOTAL_INCREASING,
-            device_class=SensorDeviceClass.ENERGY,
-            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-            icon="mdi:lightning-bolt",
-            translation_key="energy_current",
-        ),
-        HonSensorEntityDescription(
-            key="currentWaterUsed",
-            name="Current Water Used",
-            state_class=SensorStateClass.TOTAL_INCREASING,
-            device_class=SensorDeviceClass.WATER,
-            native_unit_of_measurement=UnitOfVolume.LITERS,
-            icon="mdi:water",
-            translation_key="water_current",
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.weight",
-            name="Suggested weight",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfMass.KILOGRAMS,
-            icon="mdi:weight-kilogram",
-            translation_key="suggested_load",
-        ),
-        HonSensorEntityDescription(
-            key="machMode",
-            name="Machine Status",
-            icon="mdi:information",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="washing_modes",
-            option_list=const.MACH_MODE,
-            attributes_fn=_raw_machine_mode,
-        ),
-        HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
-        ),
-        HonSensorEntityDescription(
-            key="remainingTimeMM",
-            name="Remaining Time",
-            icon="mdi:timer",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfTime.MINUTES,
-            translation_key="remaining_time",
-        ),
-        HonSensorEntityDescription(
-            key="spinSpeed",
-            name="Spin Speed",
-            icon="mdi:speedometer",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=REVOLUTIONS_PER_MINUTE,
-            translation_key="spin_speed",
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.energyLabel",
-            name="Energy Label",
-            icon="mdi:lightning-bolt-circle",
-            state_class=SensorStateClass.MEASUREMENT,
-            translation_key="energy_label",
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.liquidDetergentDose",
-            name="Liquid Detergent Dose",
-            icon="mdi:cup-water",
-            native_unit_of_measurement=PERCENTAGE,
-            translation_key="det_liquid",
-            value_fn=wm.detergent_dose_percent,
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.powderDetergentDose",
-            name="Powder Detergent Dose",
-            icon="mdi:cup",
-            native_unit_of_measurement=PERCENTAGE,
-            translation_key="det_dust",
-            value_fn=wm.detergent_dose_percent,
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.remainingTime",
-            name="Remaining Time",
-            icon="mdi:timer",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfTime.MINUTES,
-            translation_key="remaining_time",
-        ),
-        HonSensorEntityDescription(
-            key="dirtyLevel",
-            name="Dirty level",
-            icon="mdi:liquid-spot",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="dirt_level",
-            option_list=const.DIRTY_LEVEL,
-        ),
-        HonConfigSensorEntityDescription(
-            key="startProgram.suggestedLoadW",
-            name="Suggested Load",
-            icon="mdi:weight-kilogram",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfMass.KILOGRAMS,
-            translation_key="suggested_load",
-        ),
-        HonSensorEntityDescription(
-            key="temp",
-            name="Current Temperature",
-            icon="mdi:thermometer",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-            translation_key="temperature",
-        ),
-        HonSensorEntityDescription(
-            key="programName",
-            name="Program",
-            icon="mdi:play",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="programs_wm",
-            attributes_fn=_raw_program_code,
-        ),
-        HonSensorEntityDescription(
-            key="steamLevel",
-            name="Steam level",
-            icon="mdi:weather-dust",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="steam_level",
-            option_list=const.STEAM_LEVEL,
-        ),
-        HonSensorEntityDescription(
-            key="stainType",
-            name="Stain Type",
-            icon="mdi:liquid-spot",
-            device_class=SensorDeviceClass.ENUM,
-            translation_key="stain_type",
-            option_list=const.STAIN_TYPES,
-        ),
-        HonSensorEntityDescription(
-            key="remainingMainWashTime",
-            name="Remaining Main Wash Time",
-            icon="mdi:timer-sand",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=UnitOfTime.MINUTES,
-            translation_key="remaining_main_wash_time",
-        ),
-        HonSensorEntityDescription(
-            key="currentWashCycle",
-            name="Current Wash Cycle",
-            icon="mdi:counter",
-            state_class=SensorStateClass.MEASUREMENT,
-            translation_key="current_wash_cycle",
-        ),
-        HonSensorEntityDescription(
-            key="detergentPercent",
-            name="Detergent Level",
-            icon="mdi:cup-water",
-            state_class=SensorStateClass.MEASUREMENT,
-            native_unit_of_measurement=PERCENTAGE,
-            translation_key="detergent_level",
-        ),
-    ),
+    "WM": WM_SENSORS,
     "TD": (
         HonSensorEntityDescription(
             key="machMode",
@@ -266,10 +53,15 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             device_class=SensorDeviceClass.ENUM,
             translation_key="washing_modes",
             option_list=const.MACH_MODE,
-            attributes_fn=_raw_machine_mode,
+            attributes_fn=raw_machine_mode,
         ),
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="remainingTimeMM",
@@ -293,7 +85,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             icon="mdi:play",
             device_class=SensorDeviceClass.ENUM,
             translation_key="programs_td",
-            attributes_fn=_raw_program_code,
+            attributes_fn=raw_program_code,
         ),
         HonSensorEntityDescription(
             key="prPhase",
@@ -302,7 +94,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             device_class=SensorDeviceClass.ENUM,
             translation_key="program_phases_td",
             option_list=const.TUMBLE_DRYER_PR_PHASE,
-            attributes_fn=_raw_program_phase,
+            attributes_fn=raw_program_phase,
         ),
         HonSensorEntityDescription(
             key="dryLevel",
@@ -373,7 +165,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             icon="mdi:play",
             device_class=SensorDeviceClass.ENUM,
             translation_key="programs_ov",
-            attributes_fn=_raw_program_code,
+            attributes_fn=raw_program_code,
         ),
         HonSensorEntityDescription(
             key="tempEmployedProbe1",
@@ -416,7 +208,12 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             translation_key="temperature",
         ),
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="power",
@@ -431,7 +228,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             icon="mdi:play",
             device_class=SensorDeviceClass.ENUM,
             translation_key="programs_ih",
-            attributes_fn=_raw_program_code,
+            attributes_fn=raw_program_code,
         ),
     ),
     "DW": (
@@ -486,10 +283,15 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             device_class=SensorDeviceClass.ENUM,
             translation_key="washing_modes",
             option_list=const.MACH_MODE,
-            attributes_fn=_raw_machine_mode,
+            attributes_fn=raw_machine_mode,
         ),
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="remainingTimeMM",
@@ -506,7 +308,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             device_class=SensorDeviceClass.ENUM,
             translation_key="program_phases_dw",
             option_list=const.DISHWASHER_PR_PHASE,
-            attributes_fn=_raw_program_phase,
+            attributes_fn=raw_program_phase,
         ),
         HonSensorEntityDescription(
             key="programName",
@@ -514,7 +316,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             icon="mdi:play",
             device_class=SensorDeviceClass.ENUM,
             translation_key="programs_dw",
-            attributes_fn=_raw_program_code,
+            attributes_fn=raw_program_code,
         ),
         HonSensorEntityDescription(
             key="currentElectricityUsed",
@@ -621,7 +423,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             device_class=SensorDeviceClass.ENUM,
             translation_key="mach_modes_ac",
             option_list=const.AC_MACH_MODE,
-            attributes_fn=_raw_machine_mode,
+            attributes_fn=raw_machine_mode,
         ),
         HonSensorEntityDescription(
             key="compressorFrequency",
@@ -670,7 +472,12 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             translation_key="freezer_temp",
         ),
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="humidityLevel",
@@ -698,6 +505,8 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             key="errors",
             name="Errors",
             icon="mdi:alert-circle",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="filterCleaningAlarmStatus",
@@ -720,7 +529,7 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
         HonSensorEntityDescription(
             key="machMode",
             name="Mach Mode",
-            attributes_fn=_raw_machine_mode,
+            attributes_fn=raw_machine_mode,
         ),
         HonSensorEntityDescription(
             key="onOffStatus",
@@ -744,7 +553,12 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
     ),
     "WC": (
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="humidityZ1",
@@ -815,12 +629,17 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             icon="mdi:play",
             device_class=SensorDeviceClass.ENUM,
             translation_key="programs_wc",
-            attributes_fn=_raw_program_code,
+            attributes_fn=raw_program_code,
         ),
     ),
     "AP": (
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
         HonSensorEntityDescription(
             key="mainFilterStatus",
@@ -929,11 +748,111 @@ SENSORS: dict[str, tuple[SensorEntityDescription, ...]] = {
             translation_key="freezer_temp",
         ),
         HonSensorEntityDescription(
-            key="errors", name="Error", icon="mdi:math-log", translation_key="errors"
+            key="errors",
+            name="Error",
+            icon="mdi:math-log",
+            translation_key="errors",
+            value_fn=error_value,
+            attributes_fn=error_attributes,
         ),
     ),
 }
 SENSORS["WD"] = unique_entities(SENSORS["WM"], SENSORS["TD"])
+
+
+def _maintenance_counter(
+    key: str, name: str, icon: str, translation_key: str
+) -> HonSensorEntityDescription:
+    return HonSensorEntityDescription(
+        key=f"maintenance.{key}",
+        name=name,
+        icon=icon,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key=translation_key,
+        exists_fn=maintenance.has_counter(key),
+        value_fn=maintenance.counter_remaining(key),
+        attributes_fn=maintenance.counter_attributes(key),
+    )
+
+
+# Every appliance type: an appliance gets the sensors its maintenance data has
+MAINTENANCE_SENSORS: tuple[HonSensorEntityDescription, ...] = (
+    _maintenance_counter(
+        "filterCleaning",
+        "Cycles until filter cleaning",
+        "mdi:air-filter",
+        "maintenance_filter",
+    ),
+    _maintenance_counter(
+        "drumCleaning",
+        "Cycles until drum cleaning",
+        "mdi:washing-machine",
+        "maintenance_drum",
+    ),
+    _maintenance_counter(
+        "drawerCleaning",
+        "Cycles until drawer cleaning",
+        "mdi:tray",
+        "maintenance_drawer",
+    ),
+    _maintenance_counter(
+        "sprayArmsCleaning",
+        "Cycles until spray arm cleaning",
+        "mdi:sprinkler-variant",
+        "maintenance_spray_arms",
+    ),
+    HonSensorEntityDescription(
+        key="maintenance.tabs",
+        name="Tabs counter",
+        icon="mdi:pill",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key="maintenance_tabs",
+        exists_fn=maintenance.has_tablets,
+        value_fn=maintenance.tablets,
+    ),
+    HonSensorEntityDescription(
+        key="maintenance.waterFilter",
+        name="Days until water filter replacement",
+        icon="mdi:water-check",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key="maintenance_water_filter",
+        exists_fn=maintenance.has_water_filter,
+        value_fn=maintenance.water_filter_days,
+    ),
+    HonSensorEntityDescription(
+        key="maintenance.lastCheckup",
+        name="Last check-up",
+        icon="mdi:clipboard-check-outline",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key="maintenance_last_checkup",
+        exists_fn=maintenance.has_last_checkup,
+        value_fn=maintenance.last_checkup,
+    ),
+    HonSensorEntityDescription(
+        key="maintenance.carbonFilter",
+        name="Days until carbon filter replacement",
+        icon="mdi:air-filter",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key="maintenance_carbon_filter",
+        exists_fn=maintenance.has_carbon_filter,
+        value_fn=maintenance.carbon_filter_days,
+    ),
+    HonSensorEntityDescription(
+        key="maintenance.carbonFilter.lastReplacement",
+        name="Carbon filter last replacement",
+        icon="mdi:air-filter",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        translation_key="maintenance_carbon_filter_last_replaced",
+        exists_fn=maintenance.has_carbon_filter,
+        value_fn=maintenance.carbon_filter_last_replaced,
+    ),
+)
 
 
 def wine_cellar_zone_sensors(zone: int) -> tuple[HonSensorEntityDescription, ...]:
@@ -986,11 +905,13 @@ def wine_cellar_zone_sensors(zone: int) -> tuple[HonSensorEntityDescription, ...
 
 
 def wine_cellar_sensors(zone: int) -> tuple[SensorEntityDescription, ...]:
-    """Sensors of a two-zone wine cellar device: base (zone 0) or zone."""
+    """Sensors of a two-zone wine cellar device: base (zone 0) or zone.
+
+    The base device also carries the maintenance sensors, once per appliance.
+    """
     if zone:
         return wine_cellar_zone_sensors(zone)
-    return tuple(
-        description
-        for description in SENSORS["WC"]
-        if description.key in ("errors", "tempEnv")
+    return (
+        *(d for d in SENSORS["WC"] if d.key in ("errors", "tempEnv")),
+        *MAINTENANCE_SENSORS,
     )
