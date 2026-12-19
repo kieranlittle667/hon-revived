@@ -17,7 +17,7 @@
     "pyhon_ha"
   ],
   "requirements": [
-    "https://github.com/kieranlittle667/pyhon-revived/archive/c16d0421cfd07ddebd9602ab5cc7d261bc97a68f.zip#pyhon-revived==0.22.1.dev0"
+    "https://github.com/kieranlittle667/pyhon-revived/archive/77700eea04c849f321b0554e307de9ad6ea5487f.zip#pyhon-revived==0.22.1.dev1"
   ],
-  "version": "0.22.1.dev0"
+  "version": "0.22.1.dev1"
 }

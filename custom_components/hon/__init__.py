@@ -109,7 +109,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         mobile_id=MOBILE_ID,
         session=session,
         test_data_path=Path(config_dir),
-        refresh_token=entry.data.get(CONF_REFRESH_TOKEN, ""),
     )
     try:
         hon = await client.create()
