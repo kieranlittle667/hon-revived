@@ -51,7 +51,7 @@ async def test_startup_network_failure_requests_retry_without_partial_setup(
     )
     try:
         with (
-            patch("custom_components.hon.Hon", return_value=client),
+            patch("custom_components.hon.Hon", return_value=client) as factory,
             patch(
                 "custom_components.hon.aiohttp_client.async_get_clientsession",
                 return_value=Mock(),
@@ -61,6 +61,7 @@ async def test_startup_network_failure_requests_retry_without_partial_setup(
             with pytest.raises(ConfigEntryNotReady) as raised:
                 await async_setup_entry(hass, entry)
             assert raised.value.__cause__ is error
+            assert "refresh_token" not in factory.call_args.kwargs
             client.close.assert_awaited_once()
             timer.assert_not_called()
             entry.async_on_unload.assert_not_called()
