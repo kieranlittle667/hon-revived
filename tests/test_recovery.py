@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from aiohttp import ClientConnectionError, ClientConnectorError
+from pyhon.appliance import HonAppliance
 from pyhon.exceptions import HonConnectionError, HonInvalidCredentialsError
 
 from homeassistant.core import HomeAssistant
@@ -239,3 +240,22 @@ async def test_invalid_credentials_are_not_retried_as_network_failure(hass):
         with pytest.raises(HonInvalidCredentialsError):
             await async_setup_entry(hass, entry)
     client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_null_cloud_connection_event_does_not_make_appliance_unavailable():
+    api = SimpleNamespace(
+        load_attributes=AsyncMock(
+            return_value={
+                "lastConnEvent": None,
+                "shadow": {"parameters": {"machMode": {"parNewVal": "7"}}},
+            }
+        )
+    )
+    washer = await HonAppliance(api, {"applianceTypeName": "WM"}).create()
+    washer.connection = True
+    recovery = HonStateRecovery(SimpleNamespace(appliances=[washer]))
+    assert await recovery.refresh() == {washer.unique_id: True}
+    assert washer.connection is True
+    assert washer.get("machMode") == 7
+    assert washer.get("active") is False
